@@ -5,12 +5,29 @@ from pathlib import Path
 from .config import get_settings
 from .database import Base, engine, ensure_schema
 from .routers import (
-    audit, auth, candidates, comparison, dashboard, discovery, exports, imports, jobs, projects,
+    area, audit, auth, candidates, comparison, dashboard, discovery, exports, imports, jobs, projects,
 )
 
 settings = get_settings()
 ensure_schema()
 Base.metadata.create_all(bind=engine)
+
+
+def _close_interrupted_sweeps() -> None:
+    """A sweep cannot survive a restart, so any row still RUNNING is orphaned."""
+    from .database import SessionLocal
+    from .services.area_sweep import mark_interrupted_sweeps
+
+    db = SessionLocal()
+    try:
+        closed = mark_interrupted_sweeps(db)
+        if closed:
+            print(f"Closed {closed} area sweep(s) interrupted by a previous shutdown.")
+    finally:
+        db.close()
+
+
+_close_interrupted_sweeps()
 
 app = FastAPI(
     title="JSAN GeoDiscover API",
@@ -30,7 +47,8 @@ def health():
     return {"status": "healthy", "service": "JSAN GeoDiscover API", "version": "5.0.0"}
 
 for router in [auth.router, projects.router, imports.router, candidates.router, dashboard.router,
-               exports.router, audit.router, discovery.router, comparison.router, jobs.router]:
+               exports.router, audit.router, discovery.router, comparison.router, jobs.router,
+               area.router]:
     app.include_router(router, prefix="/api/v1")
 
 

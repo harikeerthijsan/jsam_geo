@@ -4,8 +4,10 @@ Two constraints from the AWS API reference drive this design:
 
 1. GrabMaps supports SearchText, Suggest, ReverseGeocode and GetPlace only. There is
    NO SearchNearby, so category-radius discovery is impossible. Discovery is instead a
-   keyword matrix: each tile is searched once per Indonesian salon search term, with a
-   circle filter restricting results to the tile.
+   keyword matrix: each tile is searched once per Indonesian search term, with a
+   circle filter restricting results to the tile. Recall on this provider is therefore
+   bounded by the term list, which is why a Grab gap is weaker evidence than a Google
+   or HERE gap.
 
 2. In ap-southeast-1 / ap-southeast-5, GrabMaps supports only the `TimeZone` value for
    AdditionalFeatures. `Contact` is unavailable, so GrabMaps returns NO phone numbers
@@ -24,51 +26,55 @@ from ..models import Provider
 from ..services.geo import Tile
 from .base import ProviderError, ProviderPlaceDTO, SweepResult
 
-# Indonesian and English salon search terms. This matrix is what buys back the recall
-# that the missing category-sweep costs; tune it against the gold set.
-SALON_QUERY_TERMS = [
-    "salon",
-    "salon kecantikan",
-    "salon rambut",
-    "barbershop",
-    "pangkas rambut",
-    "nail art",
-    "spa kecantikan",
-    "hair studio",
-]
+def default_query_terms() -> list[str]:
+    """Every search term in the unified taxonomy, across all categories.
 
-# Grab category tokens that identify the salon vertical.
-#
-# These are matched as whole tokens, never as substrings. Substring matching put
-# kindergartens into a live Denpasar run, because "spa" is inside "space" and Grab
-# labels schools "academic space".
-SALON_CATEGORY_TERMS = {
-    "salon", "salons", "barber", "barbers", "barbershop", "spa", "spas", "nail", "nails",
-    "kecantikan", "beauty", "hair", "grooming", "makeup", "manicure", "pedicure",
-    "cukur", "rambut", "waxing", "lashes", "kuku",
-}
+    This is the whole of Grab's recall: a place whose name matches no term is
+    invisible to this provider no matter how many tiles are swept. Widen the term
+    matrix in services/taxonomy.py to trade cost for recall.
+    """
+    from ..services.taxonomy import GRAB_QUERY_TERMS
 
-# GrabMaps categories are hierarchical paths: "beauty services::spas",
-# "education::academic spaces", "healthcare::pets::groomer". Classification keys off
-# that hierarchy, not off loose token matching over the whole blob.
-#
-# The salon vertical is the "beauty services" subtree in its entirety — it contains
-# other salons, spas, hair, nails, barbers, makeup, skin care, massage and reflexology.
-SALON_CATEGORY_ROOT = "beauty services"
+    terms: list[str] = []
+    for values in GRAB_QUERY_TERMS.values():
+        for term in values:
+            if term not in terms:
+                terms.append(term)
+    return terms
 
-# Subtrees that are not this vertical even when a beauty tag is also present. Note
-# that plain "healthcare" is deliberately NOT here: Grab files massage therapy under
-# "healthcare::massage therapy", so excluding the whole healthcare root drops every
-# salon that also offers massage — which it did, on a live Denpasar run.
-VETO_CATEGORY_PATHS = (
-    "healthcare::pets",        # pet grooming is a different business
-    "healthcare::physicians",  # medical practice, e.g. plastic surgery
-    "healthcare::hospital",
-    "healthcare::dentist",
-    "healthcare::pharmacy",
-)
 
 _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
+
+# Grab returns residential units as POIs whose *name* is their address, e.g.
+# "Blok BI3 No.15 Perumahan Citra Utama 2" tagged as category "villa". In a live
+# Jakarta sweep 383 of 1,167 records were these — a third of the dataset — and they
+# inflated the Accommodation count to eight times what HERE reported for the same
+# circle. They are houses, not businesses, and no other provider carries them, so
+# every one became a false "only Grab has this" finding.
+#
+# Matched on the NAME, not the category: "villa" is a legitimate category for a real
+# holiday villa, so vetoing the category would drop genuine accommodation too.
+#: Street and estate words. A house number in front of one of these is an address.
+_THOROUGHFARE = r"(?:jl\.?|jalan|gang|gg\.?|perumahan|komplek(?:s)?|blok)"
+
+ADDRESS_NAME_RE = re.compile(
+    r"^\s*(?:"
+    # Starts with an address keyword: "Blok D No.6 ...", "Jalan Kramat", "RT 05 ...".
+    r"blok\b|bloc\b|no\.?\s*\d|nomor\s*\d|" + _THOROUGHFARE + r"\b|rt\s*\d|rw\s*\d"
+    r"|"
+    # Starts with a house number followed by a street or estate word:
+    # "14, Jl. Minangkabau", "6G, Jl. ...", "18 Perumahan Al Jazeera".
+    # Deliberately requires the thoroughfare word, so businesses that merely begin
+    # with a number — "99 Jaya Utama PT", "72 Kios", "3 Putri Toko" — are kept.
+    r"\d+\s*[a-z]?\s*[,.]?\s*" + _THOROUGHFARE + r"\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def looks_like_address(name: str | None) -> bool:
+    """True when a Grab place name is a street address rather than a business name."""
+    return bool(name and ADDRESS_NAME_RE.match(name))
 
 PLACE_TYPES_KEPT = {"PointOfInterest", "PointAddress", "Street", "Locality"}
 MAX_RESULTS_PER_CALL = 100  # API ceiling for SearchText
@@ -211,13 +217,30 @@ class GrabMapsAdapter:
 
     # --- operations --------------------------------------------------------
 
-    def sweep(self, tile: Tile) -> SweepResult:
-        """Keyword matrix over one tile, deduplicated by PlaceId."""
+    def sweep(
+        self,
+        tile: Tile,
+        terms: list[str] | None = None,
+        place_types: set[str] | None = None,
+    ) -> SweepResult:
+        """Keyword matrix over one tile, deduplicated by PlaceId.
+
+        Defaults to the full taxonomy term matrix, which is the only way to
+        approximate "every POI in this circle" on a provider with no SearchNearby.
+
+        `place_types` narrows what counts as a result. The default keeps addresses
+        and streets, which the city job relies on. The area comparison passes
+        {"PointOfInterest"} instead, because SearchText answers a keyword query with
+        whatever it can geocode: a live "rumah sakit" query in Denpasar came back
+        with villas and multi-family homes, and every one of those would have become
+        a spurious "only Grab has it" finding.
+        """
+        keep_types = place_types or PLACE_TYPES_KEPT
         by_id: dict[str, ProviderPlaceDTO] = {}
         total_calls = 0
         saturated = False
         all_buckets: dict[str, int] = {}
-        for term in SALON_QUERY_TERMS:
+        for term in (terms or default_query_terms()):
             items, calls, buckets = self._search_text(term, tile.lat, tile.lng, tile.radius_m, MAX_RESULTS_PER_CALL)
             total_calls += calls
             for name, count in buckets.items():
@@ -225,7 +248,10 @@ class GrabMapsAdapter:
             if len(items) >= MAX_RESULTS_PER_CALL:
                 saturated = True
             for item in items:
-                if item.get("PlaceType") and item["PlaceType"] not in PLACE_TYPES_KEPT:
+                if item.get("PlaceType") and item["PlaceType"] not in keep_types:
+                    continue
+                # Residential units whose name is an address are not businesses.
+                if looks_like_address(item.get("Title")):
                     continue
                 dto = self._to_dto(item)
                 if dto.provider_place_id:
@@ -259,43 +285,3 @@ def _hierarchy_paths(categories: list[str]) -> list[str]:
     return [c.lower().strip() for c in categories if "::" in c]
 
 
-def _has_salon_path(categories: list[str]) -> bool:
-    """True when any category sits in the beauty services tree.
-
-    A category can be positioned at the root itself, in which case Grab emits the bare
-    group name with no '::'. "Kanaya Salon & Butik" is tagged exactly that way — flat
-    "beauty services" alongside general merchandise::fashion leaves — so requiring a
-    '::' here would drop a business with "Salon" in its name.
-    """
-    root = SALON_CATEGORY_ROOT
-    return any(
-        c.lower().strip() == root or c.lower().strip().startswith(root + "::")
-        for c in categories
-    )
-
-
-def is_excluded_grab_category(categories: list[str]) -> bool:
-    """Authoritative veto, which also overrides any name-based fallback.
-
-    Two ways to be vetoed: sitting in a disqualifying subtree, or carrying a full
-    category hierarchy that contains nothing under beauty services at all. The second
-    is what keeps a school called "Taman Pendidikan ... Salon" out of a salon dataset:
-    the provider's own taxonomy says education, so the name does not get a vote.
-    """
-    paths = _hierarchy_paths(categories)
-    if any(path.startswith(veto) for path in paths for veto in VETO_CATEGORY_PATHS):
-        return True
-    return bool(paths) and not _has_salon_path(categories)
-
-
-def is_salon_grab_category(categories: list[str]) -> bool:
-    """True when GrabMaps files this place under the beauty services vertical."""
-    if is_excluded_grab_category(categories):
-        return False
-    if _has_salon_path(categories):
-        return True
-    if _hierarchy_paths(categories):
-        return False
-    # No hierarchy supplied: fall back to whole-token matching. Tokens, never
-    # substrings — "spa" is inside "space", and Grab labels schools "academic space".
-    return bool(category_tokens(categories) & SALON_CATEGORY_TERMS)

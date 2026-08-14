@@ -11,3 +11,6 @@ __pycache__/
 evidence_storage/
 *.pyc
 *.log
+venv/
+*.xlsx.lock
+~$*.xlsx

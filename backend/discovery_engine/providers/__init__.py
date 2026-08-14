@@ -13,6 +13,10 @@ def get_adapter(provider: Provider) -> ProviderAdapter:
         from .grab import GrabMapsAdapter
 
         return GrabMapsAdapter()
+    if provider == Provider.HERE:
+        from .here import HereAdapter
+
+        return HereAdapter()
     raise ProviderError(f"Unknown provider: {provider}")
 
 

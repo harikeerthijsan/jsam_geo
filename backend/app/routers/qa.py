@@ -18,7 +18,7 @@ router = APIRouter(prefix="/qa", tags=["Quality Assurance"])
 
 REQUIRED_QA_CHECKS = {
     "identity_verified",
-    "salon_category_verified",
+    "category_verified",
     "address_verified",
     "coordinates_verified",
     "contact_verified",

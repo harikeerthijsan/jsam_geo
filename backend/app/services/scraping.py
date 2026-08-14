@@ -46,11 +46,13 @@ UNREACHABLE = "UNREACHABLE"
 ROBOTS_DISALLOWED = "ROBOTS_DISALLOWED"
 ERROR = "ERROR"
 
-# Words that carry no identifying signal when matching a salon name.
+# Words that carry no identifying signal when matching a business name.
 GENERIC_TOKENS = {
     "salon", "spa", "beauty", "hair", "barbershop", "barber", "studio", "clinic",
     "kecantikan", "rambut", "cantik", "dan", "and", "the", "for", "nail", "nails",
     "make", "up", "muslimah", "keluarga", "family", "care", "house", "home",
+    "toko", "warung", "restoran", "rumah", "makan", "apotek", "sekolah", "hotel",
+    "kantor", "bengkel", "pasar", "minimarket", "klinik", "dokter",
 }
 
 # Address words common to nearly every Indonesian address, so no geographic signal.
@@ -174,7 +176,11 @@ class ScrapeContext:
 # --------------------------------------------------------------------------
 
 def fresha_provider(ctx: ScrapeContext, name: str, address: str) -> ProviderResult:
-    """Match the business against Fresha's published salon sitemap."""
+    """Match the business against Fresha's published sitemap.
+
+    Fresha indexes beauty and wellness businesses only, so this provider returns
+    no signal for other categories. That is expected, not a failure.
+    """
     index = ctx.fresha_index()
     if not index:
         return ProviderResult(UNREACHABLE, note="Fresha sitemap could not be read")
@@ -186,7 +192,7 @@ def fresha_provider(ctx: ScrapeContext, name: str, address: str) -> ProviderResu
     for slug, url in index.items():
         words = set(slug.split())
         # Every distinctive name word must appear as a whole word, and the venue
-        # must sit in the same neighbourhood - otherwise a same-named salon on
+        # must sit in the same neighbourhood - otherwise a same-named business on
         # the other side of the world would be recorded as a match.
         if not all(token in words for token in wanted):
             continue

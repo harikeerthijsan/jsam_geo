@@ -21,6 +21,7 @@ GOOGLE_NEARBY = "google_nearby_pro"
 GOOGLE_TEXT = "google_text_pro"
 GOOGLE_DETAILS = "google_details_enterprise"
 GRAB_SEARCH_TEXT = "grab_search_text"
+HERE_BROWSE = "here_browse"
 
 UNKNOWN_RATE = -1.0  # sentinel meaning "not configured"
 
@@ -48,6 +49,7 @@ def rate_for(operation: str, settings) -> float | None:
         GOOGLE_TEXT: settings.rate_google_text_per_1k,
         GOOGLE_DETAILS: settings.rate_google_details_per_1k,
         GRAB_SEARCH_TEXT: settings.rate_grab_search_text_per_1k,
+        HERE_BROWSE: settings.rate_here_browse_per_1k,
     }
     return _rate(table.get(operation, UNKNOWN_RATE))
 
@@ -86,11 +88,19 @@ def summarise(call_counts: dict[str, int], settings) -> dict:
 
 
 def sweep_operation(provider: Provider) -> str:
-    return GOOGLE_NEARBY if provider == Provider.GOOGLE else GRAB_SEARCH_TEXT
+    if provider == Provider.GOOGLE:
+        return GOOGLE_NEARBY
+    if provider == Provider.HERE:
+        return HERE_BROWSE
+    return GRAB_SEARCH_TEXT
 
 
 def probe_operation(provider: Provider) -> str:
-    return GOOGLE_TEXT if provider == Provider.GOOGLE else GRAB_SEARCH_TEXT
+    if provider == Provider.GOOGLE:
+        return GOOGLE_TEXT
+    if provider == Provider.HERE:
+        return HERE_BROWSE
+    return GRAB_SEARCH_TEXT
 
 
 def estimate_sweep(
@@ -110,11 +120,17 @@ def estimate_sweep(
     if provider == Provider.GOOGLE:
         calls_per_tile = 1
         operation = GOOGLE_NEARBY
+    elif provider == Provider.HERE:
+        # One /browse call per top-level HERE category root per tile.
+        from .taxonomy import HERE_SWEEP_ROOTS
+
+        calls_per_tile = len(HERE_SWEEP_ROOTS)
+        operation = HERE_BROWSE
     else:
         # Grab has no nearby search, so every tile is swept once per query term.
-        from ..providers.grab import SALON_QUERY_TERMS
+        from ..providers.grab import default_query_terms
 
-        calls_per_tile = len(SALON_QUERY_TERMS)
+        calls_per_tile = len(default_query_terms())
         operation = GRAB_SEARCH_TEXT
 
     base_calls = tile_count * calls_per_tile
@@ -124,6 +140,7 @@ def estimate_sweep(
     expected = summarise({operation: expected_calls}, settings)
     cap = (
         settings.google_max_calls_per_run if provider == Provider.GOOGLE
+        else settings.here_max_calls_per_run if provider == Provider.HERE
         else settings.grab_max_calls_per_run
     )
     at_cap = summarise({operation: cap}, settings)

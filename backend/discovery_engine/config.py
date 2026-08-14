@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     google_language_code: str = "id"
     google_region_code: str = "ID"
 
+    # --- HERE Geocoding & Search v7 + Maps API for JavaScript ---
+    # One HERE API key authenticates both the /browse POI endpoint and the JS
+    # basemap. Empty means HERE cannot be swept at all: the API refuses the run
+    # rather than substituting anything, and the map falls back to OpenStreetMap.
+    here_api_key: str = ""
+    here_language: str = "id-ID"
+    # /browse caps at 100 results per call; saturation is handled by tile subdivision.
+    here_max_results_per_call: int = 100
+    here_max_calls_per_run: int = 6000
+
     # --- GrabMaps via Amazon Location Service (geo-places) ---
     # GrabMaps data is served from ap-southeast-1 (Singapore) and ap-southeast-5 (Malaysia).
     # Two auth modes are supported; the API key takes precedence when both are present.
@@ -53,8 +63,12 @@ class Settings(BaseSettings):
     grab_country: str = "IDN"
 
     # --- Cost guardrails: a run aborts rather than overrunning these ---
-    google_max_calls_per_run: int = 2000
-    grab_max_calls_per_run: int = 2000
+    # An all-category area sweep is far heavier than the single-vertical sweep these
+    # defaults were sized for: Google costs one call per category group per tile, and
+    # Grab one call per keyword per tile. Raised so an exhaustive 3 km run completes
+    # instead of aborting half-covered. The USD ceilings below are the real brake.
+    google_max_calls_per_run: int = 20000
+    grab_max_calls_per_run: int = 20000
     # Optional USD ceiling per run. 0 disables it and leaves the call cap as the only
     # bound. A run stops as soon as the next call would cross the ceiling.
     google_max_spend_per_run_usd: float = 0.0
@@ -74,6 +88,10 @@ class Settings(BaseSettings):
     # results, which this application does, requires the Stored bucket. Left
     # unconfigured by default because the rate depends on your agreement.
     rate_grab_search_text_per_1k: float = -1.0
+    # HERE freemium bills nothing until the daily allowance is exhausted, so the
+    # honest default is 0.0 rather than the -1.0 "unknown" sentinel. Set this to your
+    # contracted per-1k rate if you move onto a paid HERE plan.
+    rate_here_browse_per_1k: float = 0.0
     provider_request_timeout: float = 20.0
     provider_max_retries: int = 3
 
@@ -94,6 +112,11 @@ class Settings(BaseSettings):
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_maps_api_key)
+
+    @property
+    def here_enabled(self) -> bool:
+        """False means HERE cannot be selected for a sweep and the map uses OSM."""
+        return bool(self.here_api_key)
 
     @property
     def grab_uses_api_key(self) -> bool:

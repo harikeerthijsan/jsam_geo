@@ -5,7 +5,7 @@ PURPOSE
 -------
 This package tells one simple customer story:
 
-1. Compare authorised Grab and Google POI extracts.
+1. Compare authorised HERE, Google and Grab POI extracts.
 2. Show confirmed matches and evidence-backed candidate tiers.
 3. Prioritise a Strong 10/25 validation sample.
 4. Explain real coordinates, evidence and cost controls.
@@ -30,6 +30,12 @@ FIRST-TIME WINDOWS SETUP
 
 6. Sign in with DEMO_ADMIN_EMAIL and DEMO_ADMIN_PASSWORD from backend\.env.
 
+THREE-MAP AREA COMPARISON
+-------------------------
+Open http://localhost:8000/engine/ and choose "Area Comparison" to draw a
+radius on the HERE map and compare HERE, Google and Grab across every POI
+category inside it.
+
 CUSTOMER DEMO ORDER
 -------------------
 1. Executive Overview
@@ -47,7 +53,7 @@ CUSTOMER-SAFE STATEMENT
 
 DO NOT STATE
 ------------
-“JSAN has already confirmed 178 active salons absent from Google.”
+“JSAN has already confirmed 178 active POIs absent from Google.”
 
 CUSTOMER WORKBOOK
 -----------------

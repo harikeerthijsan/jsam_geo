@@ -85,6 +85,10 @@ def _headline_from_records(records: list[ValidationRecord]) -> dict[str, Any]:
     return {
         "grab_inventory": count(lambda r: r.provider == "GRAB"),
         "google_inventory": count(lambda r: r.provider == "GOOGLE"),
+        # HERE is a first-class source alongside Grab and Google. A dataset gathered
+        # before HERE was added simply reports zero, which the interface renders as
+        # "not collected" rather than as a coverage gap.
+        "here_inventory": count(lambda r: r.provider == "HERE"),
         "sweep_matches": None,
         "probe_recovered_matches": None,
         # No cross-provider comparison has been run for an uploaded workbook.
@@ -95,6 +99,7 @@ def _headline_from_records(records: list[ValidationRecord]) -> dict[str, Any]:
         "possible_pairings": None,
         "grab_unresolved": count(lambda r: r.evidence_method == "NOT_PROBED" and r.provider == "GRAB"),
         "google_unresolved": count(lambda r: r.evidence_method == "NOT_PROBED" and r.provider == "GOOGLE"),
+        "here_unresolved": count(lambda r: r.evidence_method == "NOT_PROBED" and r.provider == "HERE"),
         "contactability_pct": round(contactable / total * 100, 1) if total else 0.0,
         "customer_release_ready": 0,
         "records_total": total,
@@ -191,7 +196,7 @@ def _workbook_dataset(db: Session, city: City) -> dict[str, Any]:
         "basis_label": BASIS_LABELS[BENCHMARK_STUDY if benchmarked else CITY_WORKBOOK],
         "study": {
             "title": f"{city.name} benchmark" if benchmarked else f"{city.name} workbook",
-            "customer": "L'Oréal through Web Geo Services",
+            "customer": "Customer Capability Demonstration",
             "geography": ", ".join(filter(None, [city.name, city.region, city.country])),
             "source_workbook": (
                 (city.coverage or {}).get("source_workbook")
@@ -318,7 +323,7 @@ def dataset(db: Session, project_id: int, city_id: int | None) -> dict[str, Any]
         "cities": city_options(db, project_id),
         "study": {
             "title": "All cities",
-            "customer": "L'Oréal through Web Geo Services",
+            "customer": "Customer Capability Demonstration",
             "geography": ", ".join(c.name for c in cities) or "Denpasar, Bali",
             "source_workbook": f"{len(parts)} city dataset(s)",
             "headline": headline,

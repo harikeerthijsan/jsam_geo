@@ -2,7 +2,7 @@
 
 The probe stage proves absence by asking the other provider directly, which costs an
 API call per record. But for many records the answer is already sitting in the data:
-if the other provider returned a dozen other salons within 300 m of this one and none
+if the other provider returned a dozen other places within 300 m of this one and none
 of them match it, that provider clearly swept this spot and does not list this
 business. No call needed.
 
@@ -12,7 +12,7 @@ This is genuinely weaker evidence than a probe, and is reported as its own tier:
                    gap and a category-taxonomy mismatch.
     AREA_COVERAGE  derived from the sweep. Rules out a coverage gap only. If the
                    other provider holds the business but files it under a category
-                   outside the salon filter, this method cannot see that.
+                   outside the requested category scope, this method cannot see that.
 
 Running this before the probe stage means the paid budget is spent only on records
 that genuinely need a live lookup.
@@ -73,7 +73,7 @@ def resolve_by_area_coverage(
     possible = float(project.match_possible_threshold or 60)
 
     query = select(ProviderPlace).where(
-        ProviderPlace.project_id == project.id, ProviderPlace.is_salon.is_(True)
+        ProviderPlace.project_id == project.id, ProviderPlace.in_scope.is_(True)
     )
     if job_id is not None:
         query = query.where(ProviderPlace.job_id == job_id)
@@ -137,10 +137,10 @@ def resolve_by_area_coverage(
                 verdict=UniquenessVerdict.UNIQUE_VERIFIED,
                 evidence_method=EVIDENCE_AREA,
                 reason=(
-                    f"{opposite.value} returned {len(nearby)} other salons within "
+                    f"{opposite.value} returned {len(nearby)} other places within "
                     f"{int(radius_m)} m of this location and none matched it "
                     f"(best local score {best.score if best else 0}). The area was swept; "
-                    "the business is absent from that provider's salon listings. This does "
+                    "the business is absent from that provider's listings. This does "
                     "not rule out the business being present under a different category."
                 ),
             ))

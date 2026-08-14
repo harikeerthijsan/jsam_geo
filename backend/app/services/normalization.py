@@ -2,14 +2,8 @@ import re
 import unicodedata
 from typing import Any
 
-SALON_TERMS = {
-    "hair salon", "beauty salon", "salon kecantikan", "salon rambut", "penata rambut",
-    "hair studio", "beauty studio", "salon wanita", "salon muslimah", "barbershop",
-    "makeup artist", "nail salon", "spa kecantikan", "perawatan rambut", "salon",
-}
-
 ALIASES = {
-    "name": ["business_name", "name", "poi_name", "salon_name", "title", "display_name", "username", "full_name"],
+    "name": ["business_name", "name", "poi_name", "title", "display_name", "username", "full_name"],
     "local_name": ["local_name", "local_language_name", "name_local"],
     "category": ["category", "type", "business_category", "subcategory", "primarytype", "primary_type"],
     "address": ["full_address", "address", "formatted_address", "street_address", "locationname", "location_name"],
@@ -59,9 +53,10 @@ def parse_float(value: Any) -> float | None:
         return None
 
 
-def is_salon_category(category: str | None, name: str | None = None) -> bool:
-    combined = normalize_text(f"{category or ''} {name or ''}")
-    return any(normalize_text(term) in combined for term in SALON_TERMS)
+def has_usable_category(category: str | None) -> bool:
+    """True when a row carries a real category rather than a placeholder."""
+    text = normalize_text(category)
+    return bool(text) and text not in {"unclassified", "unknown", "other", "none"}
 
 
 def normalize_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -72,7 +67,7 @@ def normalize_row(row: dict[str, Any]) -> dict[str, Any]:
         "normalized_name": normalize_text(str(name) if name else "Unnamed candidate"),
         "local_name": pick(row, ALIASES["local_name"]),
         "category": str(category).strip(),
-        "business_verified": is_salon_category(str(category), str(name or "")),
+        "business_verified": has_usable_category(str(category)),
         "full_address": pick(row, ALIASES["address"]),
         "locality": pick(row, ALIASES["locality"]),
         "district": pick(row, ALIASES["district"]),

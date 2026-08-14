@@ -52,6 +52,7 @@ def build_customer_pack(data: dict[str, Any]) -> tuple[io.BytesIO, str]:
         ("", ""),
         ("Businesses loaded", headline.get("records_total")),
         ("Grab inventory", headline.get("grab_inventory")),
+        ("HERE inventory", headline.get("here_inventory")),
         ("Google inventory", headline.get("google_inventory")),
         ("Matched pairs", headline.get("total_matched_pairs") if headline.get("total_matched_pairs") is not None else "No comparison run for this city"),
         ("Tier 1 direct-probe candidates", headline.get("tier1_direct_probe_candidates")),

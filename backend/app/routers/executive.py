@@ -34,10 +34,8 @@ EXCLUDE_TERMS = {
     "tattoo", "pijat", "massage", "reflexology", "toko", "shop", "store",
     "es cantik", "make up artist", "makeup artist", "warung", "pet shop",
 }
-PREFERRED_TERMS = {
-    "hair salon", "salon rambut", "beauty salon", "salon kecantikan",
-    "salon wanita", "hair studio", "beauty studio", "salon muslimah",
-}
+# Ranking no longer favours any vertical. Priority comes from evidence tier,
+# probe result and record completeness, which apply to every category.
 
 
 def _payload() -> dict:
@@ -77,10 +75,6 @@ def _candidate_strength(row: dict) -> float:
     score = 0.0
     if row.get("customer_tier") == "TIER_1_DIRECT_PROBE":
         score += 40
-    if any(term in text for term in PREFERRED_TERMS):
-        score += 25
-    if "salon" in name:
-        score += 10
     if row.get("result_count") in (0, None):
         score += 10
     if row.get("address") and len(str(row["address"])) >= 25:
@@ -115,7 +109,7 @@ def _sample_record(row: dict, rank: int) -> dict:
         "current_status": "PRIORITY VALIDATION CANDIDATE",
         "customer_ready": False,
         "next_actions": [
-            "Confirm customer-approved salon category",
+            "Confirm customer-approved category",
             "Enrich phone, WhatsApp, website or active social profile",
             "Complete all 16 Google-exclusion checks",
             "Confirm recent business activity",
@@ -138,22 +132,43 @@ def executive_summary(
     where = study["geography"]
     matched = headline.get("total_matched_pairs")
 
+    # Which of the three sources this dataset actually holds. A study gathered before
+    # HERE was added carries no HERE records, and the summary must say so rather than
+    # implying three-way coverage the numbers do not support.
+    def _count(key: str) -> int:
+        # Multi-city aggregation sums into floats, which would render as "2212.0".
+        value = headline.get(key) or 0
+        return int(value) if isinstance(value, (int, float)) else 0
+
+    inventories = [
+        ("Grab", _count("grab_inventory")),
+        ("Google", _count("google_inventory")),
+        ("HERE", _count("here_inventory")),
+    ]
+    present = [(name, count) for name, count in inventories if count]
+    missing = [name for name, count in inventories if not count]
+    sources_phrase = ", ".join(f"{count} {name} POIs" for name, count in present)
+
     if matched is None:
         message = (
             f"JSAN loaded {headline.get('records_total') or 0} businesses for {where} and prioritised "
             f"{headline['tier1_direct_probe_candidates']} direct-probe candidates for enrichment, complete "
-            "Google exclusion and independent QA. No Grab-versus-Google comparison run exists for this city yet."
+            "Google exclusion and independent QA. No cross-source comparison run exists for this city yet."
         )
     else:
         message = (
-            f"JSAN compared {headline['grab_inventory']} Grab POIs with {headline['google_inventory']} Google POIs "
-            f"across {where}, identified {matched} matched pairs, and created a priority queue of "
-            f"{headline['tier1_direct_probe_candidates']} direct-probe candidates for enrichment, complete "
-            "Google exclusion and independent QA."
+            f"JSAN compared {sources_phrase} across {where}, identified {matched} matched pairs, and "
+            f"created a priority queue of {headline['tier1_direct_probe_candidates']} direct-probe "
+            "candidates for enrichment, complete Google exclusion and independent QA."
+        )
+    if missing:
+        message += (
+            f" This dataset carries no {' or '.join(missing)} records; run an Area Comparison to add "
+            f"{' and '.join(missing)} coverage."
         )
 
     scope = [
-        "Compare authorised Grab and Google POI extracts",
+        "Compare authorised HERE, Google and Grab POI extracts",
         "Explain matched, possible, incremental and unresolved outcomes",
         f"Prioritise {headline['tier1_direct_probe_candidates']} direct-probe candidates for deeper validation",
         "Show real coordinates, evidence reasons and cost controls",
@@ -171,12 +186,16 @@ def executive_summary(
         "city": data["city"],
         "cities": data["cities"],
         "comparison_available": data["comparison_available"],
+        "sources": [
+            {"name": name, "records": count, "collected": bool(count)}
+            for name, count in inventories
+        ],
         "bundled_pack": _has_bundled_pack(db, city_id),
         "note": data["note"],
         "story": {
             "current_scope": scope,
             "not_claimed_today": [
-                "Confirmed active salons absent from Google",
+                "Confirmed active POIs absent from Google",
                 f"Complete coverage of {where}",
                 "Production-scale automated social discovery",
             ],
@@ -329,7 +348,7 @@ def future_modules(
     _require_project(project_id, db)
     return {
         "current_demo": [
-            "Grab-versus-Google comparison",
+            "HERE / Google / Grab comparison",
             "Explainable matching and evidence tiers",
             "Priority sample queue",
             "Real-coordinate map",

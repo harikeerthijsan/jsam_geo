@@ -77,7 +77,7 @@ def browse_places(
     page_size = max(1, min(page_size, 500))
 
     query = select(ProviderPlace).where(
-        ProviderPlace.project_id == project_id, ProviderPlace.is_salon.is_(True)
+        ProviderPlace.project_id == project_id, ProviderPlace.in_scope.is_(True)
     )
     if provider:
         query = query.where(ProviderPlace.provider == provider)
@@ -149,7 +149,7 @@ def list_cities(
 ):
     rows = db.execute(
         select(ProviderPlace.city, func.count())
-        .where(ProviderPlace.project_id == project_id, ProviderPlace.is_salon.is_(True))
+        .where(ProviderPlace.project_id == project_id, ProviderPlace.in_scope.is_(True))
         .group_by(ProviderPlace.city)
         .order_by(func.count().desc())
     ).all()

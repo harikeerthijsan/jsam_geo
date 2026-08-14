@@ -22,6 +22,7 @@ from ..models import (
     DiscoveryJob,
     DiscoveryRun,
     JobStage,
+    PresenceBucket,
     Project,
     Provider,
     ProviderPlace,
@@ -37,6 +38,7 @@ from .geo import cover_circle_with_tiles
 from .pricing import estimate_sweep, probe_operation, summarise, sweep_operation
 from .probe import apply_verdicts, probe_place, run_bulk_match, unprobed_places
 from .sweep import run_sweep
+from .three_way import build_clusters, summarise_buckets
 
 
 def available_providers(settings=None) -> list[Provider]:
@@ -46,6 +48,8 @@ def available_providers(settings=None) -> list[Provider]:
         providers.append(Provider.GRAB)
     if settings.google_enabled:
         providers.append(Provider.GOOGLE)
+    if settings.here_enabled:
+        providers.append(Provider.HERE)
     return providers
 
 
@@ -191,7 +195,11 @@ def execute_job(db: Session, job: DiscoveryJob) -> DiscoveryJob:
         # --- Stage 1 and 2: sweep each configured provider -----------------
         run_ids: list[int] = []
         for provider in providers:
-            job.stage = JobStage.SWEEPING_GRAB if provider == Provider.GRAB else JobStage.SWEEPING_GOOGLE
+            job.stage = {
+                Provider.GRAB: JobStage.SWEEPING_GRAB,
+                Provider.GOOGLE: JobStage.SWEEPING_GOOGLE,
+                Provider.HERE: JobStage.SWEEPING_HERE,
+            }[provider]
             _checkpoint(db)
 
             run = DiscoveryRun(
@@ -237,7 +245,10 @@ def execute_job(db: Session, job: DiscoveryJob) -> DiscoveryJob:
         job.stage = JobStage.PROBING
         _checkpoint(db)
 
-        if len(providers) == 2:
+        # Reciprocal probing is defined between Grab and Google. HERE participates in
+        # the three-way resolution below but has no probe stage yet, so its absence
+        # from a bucket is sweep-derived rather than probe-verified.
+        if Provider.GRAB in providers and Provider.GOOGLE in providers:
             apply_verdicts(db, project.id)
             job.coverage_resolved = resolve_by_area_coverage(db, project, job_id=job.id)["resolved_unique"]
             _checkpoint(db)
@@ -347,6 +358,27 @@ def _record_counts(db: Session, job: DiscoveryJob) -> None:
         "possible": kpis["P_grab_possible"] + kpis["P_google_possible"],
     }
 
+    # Three-way presence, using the same clustering the area comparison uses. Runs
+    # for any provider mix: with two providers it simply yields the pair buckets,
+    # so the numbers stay consistent whether or not HERE took part.
+    places = job_places(db, job.id)
+    by_provider: dict[Provider, list] = {}
+    for place in places:
+        by_provider.setdefault(place.provider, []).append(place)
+    job.provider_counts = {p.value: len(v) for p, v in by_provider.items()}
+    if len(by_provider) > 1:
+        clusters, _ = build_clusters(
+            by_provider,
+            auto_threshold=settings.match_auto_threshold,
+            possible_threshold=settings.match_possible_threshold,
+            max_distance_m=settings.match_max_distance_m,
+        )
+        job.bucket_counts = summarise_buckets(clusters)
+        job.here_only_count = job.bucket_counts.get(PresenceBucket.HERE_ONLY.value, 0)
+    else:
+        job.bucket_counts = {}
+        job.here_only_count = 0
+
     runs = list(db.scalars(select(DiscoveryRun).where(DiscoveryRun.id.in_(job.run_ids or [0]))).all())
 
     totals: dict[str, int] = {}
@@ -365,7 +397,7 @@ def _record_counts(db: Session, job: DiscoveryJob) -> None:
 def job_places(db: Session, job_id: int) -> list[ProviderPlace]:
     return list(
         db.scalars(
-            select(ProviderPlace).where(ProviderPlace.job_id == job_id, ProviderPlace.is_salon.is_(True))
+            select(ProviderPlace).where(ProviderPlace.job_id == job_id, ProviderPlace.in_scope.is_(True))
         ).all()
     )
 

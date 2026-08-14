@@ -11,6 +11,7 @@ os.environ["DEMO_ADMIN_PASSWORD"] = "TestPassword123!"
 # strings makes the tests credential-free and deterministic regardless of local setup.
 for _credential in (
     "GOOGLE_MAPS_API_KEY",
+    "HERE_API_KEY",
     "AWS_LOCATION_API_KEY",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",

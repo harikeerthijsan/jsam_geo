@@ -18,7 +18,7 @@ Open a high-confidence match and explain that the decision uses business name, a
 
 Open one Strong 10 candidate. Say:
 
-“This record has direct-probe evidence and precise source coordinates. It is a priority validation candidate, not yet a released salon. The next gates are category, contact, activity, full Google exclusion and independent QA.”
+“This record has direct-probe evidence and precise source coordinates. It is a priority validation candidate, not yet a released POI. The next gates are category, contact, activity, full Google exclusion and independent QA.”
 
 ## 4. Coverage Map — 1 minute
 
@@ -31,7 +31,7 @@ Explain that API consumption is modest and controlled through call limits and fi
 ## 6. Customer Pack — 1 to 2 minutes
 
 Download the executive workbook. Request approval for a Strong 10/25 validation sprint and agreement on:
-- accepted salon categories
+- accepted POI categories
 - mandatory customer fields
 - evidence format
 - Gold/Silver acceptance threshold

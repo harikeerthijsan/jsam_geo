@@ -12,39 +12,30 @@ from ..providers import ProviderAdapter, ProviderPlaceDTO
 from ..services.geo import Tile, cover_circle_with_tiles
 from ..services.pricing import cost_of, estimate_sweep, rate_for, sweep_operation
 from ..services.normalization import (
-    is_salon_category,
     match_name,
     normalize_phone_id,
     normalize_text,
     website_domain,
 )
+from ..services.taxonomy import classify
 
 DEFAULT_TILE_RADIUS_M = 400.0
 MIN_TILE_RADIUS_M = 100.0
 
 
-GOOGLE_SALON_TYPES = {"hair_salon", "beauty_salon", "nail_salon", "barber_shop", "spa", "hair_care"}
+def _in_scope(dto: ProviderPlaceDTO, categories: set[str] | None) -> bool:
+    """Scope gate: is this place one of the categories the run asked for?
 
+    `categories` holds UnifiedCategory values. None means no filter, so every place
+    is in scope — which is the correct default for a general POI sweep.
 
-def _is_salon(dto: ProviderPlaceDTO) -> bool:
-    """Category gate. Google exposes machine types; Grab exposes free-text categories.
-
-    An excluded category is authoritative and vetoes the name fallback. Without that
-    veto a Quran school called "Taman Pendidikan" still slipped through on a loose
-    name match, and schools and clinics ended up in a live Denpasar salon export.
+    Classification is the provider's own taxonomy folded onto the shared one, so a
+    hospital is a hospital whether Google called it `hospital`, HERE called it
+    `800-8000-0159`, or Grab called it `healthcare::hospital`.
     """
-    from ..providers.grab import is_excluded_grab_category, is_salon_grab_category
-
-    if is_excluded_grab_category(dto.categories):
-        return False
-
-    if dto.provider == Provider.GOOGLE:
-        if GOOGLE_SALON_TYPES & {c.lower() for c in dto.categories}:
-            return True
-    elif is_salon_grab_category(dto.categories):
+    if not categories:
         return True
-
-    return is_salon_category(" ".join(dto.categories), dto.name)
+    return classify(dto.provider.value, dto.categories, dto.name).value in categories
 
 
 def upsert_place(
@@ -53,6 +44,8 @@ def upsert_place(
     run_id: int | None,
     dto: ProviderPlaceDTO,
     job_id: int | None = None,
+    area_sweep_id: int | None = None,
+    categories: set[str] | None = None,
 ) -> tuple[ProviderPlace, bool]:
     """Insert or refresh a provider place. Returns (row, created)."""
     settings = get_settings()
@@ -71,7 +64,11 @@ def upsert_place(
         normalized_name=normalize_text(dto.name),
         match_name=match_name(dto.name),
         categories=dto.categories,
-        is_salon=_is_salon(dto),
+        in_scope=_in_scope(dto, categories),
+        # Computed for every place, not just area sweeps: the city job's exports get
+        # a comparable category for free, and a row written by either path classifies
+        # the same way.
+        unified_category=classify(dto.provider.value, dto.categories, dto.name).value,
         address=dto.address,
         city=dto.city,
         province=dto.province,
@@ -88,6 +85,10 @@ def upsert_place(
             setattr(existing, key, value)
         if job_id is not None and existing.job_id is None:
             existing.job_id = job_id
+        # Re-stamped on every sweep: the same place found again by a later area sweep
+        # belongs to that comparison too, and the newest run is the relevant scope.
+        if area_sweep_id is not None:
+            existing.area_sweep_id = area_sweep_id
         existing.last_seen_at = utcnow()
         return existing, False
 
@@ -95,6 +96,7 @@ def upsert_place(
         project_id=project_id,
         run_id=run_id,
         job_id=job_id,
+        area_sweep_id=area_sweep_id,
         provider=dto.provider,
         provider_place_id=dto.provider_place_id,
         **fields,
@@ -112,6 +114,7 @@ def run_sweep(
     max_calls: int | None = None,
     job_id: int | None = None,
     max_spend_usd: float | None = None,
+    categories: set[str] | None = None,
 ) -> DiscoveryRun:
     """Sweep every area, subdividing any tile that comes back saturated.
 
@@ -181,8 +184,10 @@ def run_sweep(
             for dto in result.places:
                 if not dto.provider_place_id:
                     continue
-                place, _ = upsert_place(db, run.project_id, run.id, dto, job_id=job_id)
-                if place.is_salon:
+                place, _ = upsert_place(
+                    db, run.project_id, run.id, dto, job_id=job_id, categories=categories
+                )
+                if place.in_scope:
                     kept += 1
 
             if result.saturated and tile.radius_m / 2 >= MIN_TILE_RADIUS_M:

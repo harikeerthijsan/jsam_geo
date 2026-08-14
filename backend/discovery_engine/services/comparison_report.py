@@ -122,7 +122,7 @@ def build_comparison_workbook(db: Session, project: Project, job=None) -> tuple[
         _write_header(sheet, UNIQUE_HEADERS)
         rows = [
             p for p in places.values()
-            if p.provider == provider and p.is_salon and p.verdict == UniquenessVerdict.UNIQUE_VERIFIED
+            if p.provider == provider and p.in_scope and p.verdict == UniquenessVerdict.UNIQUE_VERIFIED
         ]
         for place in sorted(rows, key=lambda p: (p.city or "", p.name)):
             probe = probes.get(place.id)
@@ -176,7 +176,7 @@ def build_comparison_workbook(db: Session, project: Project, job=None) -> tuple[
     _write_header(unresolved_sheet, ["Provider", "Provider Place ID", "Business Name", "Address", "City",
                                      "Latitude", "Longitude", "Why unresolved"])
     for place in sorted(
-        [p for p in places.values() if p.is_salon and p.verdict == UniquenessVerdict.UNRESOLVED],
+        [p for p in places.values() if p.in_scope and p.verdict == UniquenessVerdict.UNRESOLVED],
         key=lambda p: (p.provider.value, p.city or "", p.name),
     ):
         probe = probes.get(place.id)
@@ -241,8 +241,8 @@ def _method_notes(kpis: dict, runs: list[DiscoveryRun]) -> list[str]:
         "    category filter, so this rules out both a coverage gap and a category mismatch.",
         "",
         "    AREA_COVERAGE (moderate). No live lookup was made. The other provider's own sweep returned",
-        "    several other salons within 300 m of this location and none of them matched, which shows it",
-        "    covered this spot and does not list this business. Because the sweep filters on salon",
+        "    several other places within 300 m of this location and none of them matched, which shows it",
+        "    covered this spot and does not list this business. Because the sweep filters on category",
         "    categories, this cannot rule out the other provider holding the business under a different",
         "    category. Treat these as strong leads rather than confirmed gaps, and re-verify with a probe",
         "    before making a contractual claim about them.",
@@ -250,9 +250,9 @@ def _method_notes(kpis: dict, runs: list[DiscoveryRun]) -> list[str]:
         "  The two tiers are counted separately in the summary and are never added into a single figure.",
         "",
         "Known asymmetry between the two APIs",
-        "  Google Places supports a category search over a radius (searchNearby with salon place types).",
+        "  Google Places supports a category search over a radius (searchNearby with place types).",
         "  GrabMaps through Amazon Location Service does not offer a nearby search at all: discovery there uses",
-        "  text search over a matrix of Indonesian salon search terms. The two sweeps therefore have different",
+        "  text search over a matrix of Indonesian search terms. The two sweeps therefore have different",
         "  recall characteristics. The reciprocal probe stage exists to absorb that difference, but residual",
         "  recall bias cannot be fully excluded and is the main reason to treat small gaps with caution.",
         "",
@@ -290,7 +290,7 @@ def _method_notes(kpis: dict, runs: list[DiscoveryRun]) -> list[str]:
 
 
 def build_comparison_geojson(db: Session, project: Project, job_id: int | None = None) -> dict:
-    query = select(ProviderPlace).where(ProviderPlace.project_id == project.id, ProviderPlace.is_salon.is_(True))
+    query = select(ProviderPlace).where(ProviderPlace.project_id == project.id, ProviderPlace.in_scope.is_(True))
     if job_id is not None:
         query = query.where(ProviderPlace.job_id == job_id)
     features = []

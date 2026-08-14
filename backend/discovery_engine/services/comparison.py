@@ -45,7 +45,7 @@ def _grouped(places: list[ProviderPlace], field: str) -> list[dict]:
 
 def calculate_comparison_kpis(db: Session, project_id: int, job_id: int | None = None) -> dict:
     """KPIs for a project, or for one city job when job_id is given."""
-    query = select(ProviderPlace).where(ProviderPlace.project_id == project_id, ProviderPlace.is_salon.is_(True))
+    query = select(ProviderPlace).where(ProviderPlace.project_id == project_id, ProviderPlace.in_scope.is_(True))
     if job_id is not None:
         query = query.where(ProviderPlace.job_id == job_id)
     places = list(db.scalars(query).all())
@@ -173,7 +173,7 @@ def _unique_without_probe_evidence(db: Session, project_id: int, job_id: int | N
 
 def bucket_records(db: Session, project_id: int, bucket: str) -> list[ProviderPlace]:
     """Fetch the records behind one headline number."""
-    query = select(ProviderPlace).where(ProviderPlace.project_id == project_id, ProviderPlace.is_salon.is_(True))
+    query = select(ProviderPlace).where(ProviderPlace.project_id == project_id, ProviderPlace.in_scope.is_(True))
     mapping = {
         "grab_only": (Provider.GRAB, UniquenessVerdict.UNIQUE_VERIFIED),
         "google_only": (Provider.GOOGLE, UniquenessVerdict.UNIQUE_VERIFIED),

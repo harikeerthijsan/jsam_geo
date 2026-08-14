@@ -244,8 +244,12 @@ class CityJobOut(BaseModel):
     evidence_split: dict[str, Any]
     grab_only_count: int
     google_only_count: int
+    here_only_count: int = 0
     matched_count: int
     unresolved_count: int
+    #: Seven-bucket presence breakdown; empty when only one provider ran.
+    bucket_counts: dict[str, Any] = {}
+    provider_counts: dict[str, Any] = {}
     error: str | None
     started_at: datetime
     finished_at: datetime | None

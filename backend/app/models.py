@@ -83,7 +83,6 @@ class ComparisonBucket(str, enum.Enum):
 
 class ConnectorMode(str, enum.Enum):
     LIVE = "LIVE"
-    MOCK = "MOCK"
     FILE_UPLOAD = "FILE_UPLOAD"
     MANUAL = "MANUAL"
 
@@ -393,10 +392,10 @@ class CallJob(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     poi_candidate_id: Mapped[int] = mapped_column(ForeignKey("poi_candidates.id"), index=True)
-    provider: Mapped[str] = mapped_column(String(100), default="MOCK")
-    provider_mode: Mapped[str] = mapped_column(String(30), default="MOCK")
+    provider: Mapped[str] = mapped_column(String(100), default="LIVE")
+    provider_mode: Mapped[str] = mapped_column(String(30), default="LIVE")
     language: Mapped[str] = mapped_column(String(30), default="id-ID")
-    script_version: Mapped[str] = mapped_column(String(50), default="ID-SALON-V1")
+    script_version: Mapped[str] = mapped_column(String(50), default="ID-POI-V1")
     status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.OPEN)
     outcome: Mapped[CallOutcome | None] = mapped_column(Enum(CallOutcome), nullable=True)
     structured_answers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

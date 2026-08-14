@@ -277,6 +277,9 @@ def _headline(metrics: dict[str, Any], matched_rows: list, possible_rows: list) 
     return {
         "grab_inventory": value("G_grab_total", 0),
         "google_inventory": value("K_google_total", 0),
+        # Benchmark workbooks predate HERE, so this is 0 unless the workbook carries
+        # an H_here_total column. Reported explicitly rather than omitted.
+        "here_inventory": value("H_here_total", 0),
         "sweep_matches": sweep,
         "probe_recovered_matches": probe,
         # The export's own figure; the sheet can list more scored pairs than this.

@@ -192,6 +192,23 @@ class ExportRecord(Base):
 class Provider(str, enum.Enum):
     GRAB = "GRAB"
     GOOGLE = "GOOGLE"
+    HERE = "HERE"
+
+
+class PresenceBucket(str, enum.Enum):
+    """Which providers hold a record for one resolved real-world place.
+
+    These seven values are the complete partition of a three-provider comparison:
+    one for all three agreeing, three for each pair, three for each provider alone.
+    """
+
+    ALL_THREE = "ALL_THREE"
+    HERE_GOOGLE = "HERE_GOOGLE"
+    HERE_GRAB = "HERE_GRAB"
+    GOOGLE_GRAB = "GOOGLE_GRAB"
+    HERE_ONLY = "HERE_ONLY"
+    GOOGLE_ONLY = "GOOGLE_ONLY"
+    GRAB_ONLY = "GRAB_ONLY"
 
 
 class RunStatus(str, enum.Enum):
@@ -225,6 +242,7 @@ class JobStage(str, enum.Enum):
     QUEUED = "QUEUED"
     SWEEPING_GRAB = "SWEEPING_GRAB"
     SWEEPING_GOOGLE = "SWEEPING_GOOGLE"
+    SWEEPING_HERE = "SWEEPING_HERE"
     MATCHING = "MATCHING"
     PROBING = "PROBING"
     FINISHED = "FINISHED"
@@ -269,6 +287,13 @@ class DiscoveryJob(Base):
     evidence_split: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     grab_only_count: Mapped[int] = mapped_column(Integer, default=0)
     google_only_count: Mapped[int] = mapped_column(Integer, default=0)
+    #: Places only HERE returned, from the three-way resolution below.
+    here_only_count: Mapped[int] = mapped_column(Integer, default=0)
+    #: Full PresenceBucket breakdown when HERE took part, so the city job reports the
+    #: same seven buckets the area comparison does. Empty for a two-provider run.
+    bucket_counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Records kept per provider, keyed by Provider value.
+    provider_counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     matched_count: Mapped[int] = mapped_column(Integer, default=0)
     unresolved_count: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -347,7 +372,18 @@ class ProviderPlace(Base):
     normalized_name: Mapped[str] = mapped_column(String(255), index=True)
     match_name: Mapped[str] = mapped_column(String(255), default="")
     categories: Mapped[list[str]] = mapped_column(JSON, default=list)
-    is_salon: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # True when this place falls inside the run's requested category scope. Replaces
+    # the old single-vertical flag: scope is now expressed as unified categories, so a
+    # run can target hospitals, or schools, or everything, with the same machinery.
+    # A run with no category filter marks every place in scope.
+    in_scope: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    # The provider's own categories folded onto the shared taxonomy, so places from
+    # three incompatible classification systems can be counted side by side.
+    # See services/taxonomy.py. Null on rows written before the taxonomy existed.
+    unified_category: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
+    # Which area sweep discovered this place, so a 3 km comparison can be scoped
+    # without dragging in every place the project ever collected.
+    area_sweep_id: Mapped[int | None] = mapped_column(ForeignKey("area_sweeps.id"), nullable=True, index=True)
     address: Mapped[str | None] = mapped_column(Text, nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
     province: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -410,13 +446,102 @@ class UniquenessProbe(Base):
     # How absence was established:
     #   PROBE          a live targeted lookup in the other provider (strongest)
     #   AREA_COVERAGE  the other provider demonstrably swept this spot and returned
-    #                  other salons but not this one (free, but cannot rule out a
+    #                  other places but not this one (free, but cannot rule out a
     #                  category-taxonomy miss, so it is reported as a separate tier)
     evidence_method: Mapped[str] = mapped_column(String(30), default="PROBE", index=True)
     verdict: Mapped[UniquenessVerdict] = mapped_column(Enum(UniquenessVerdict), index=True)
     reason: Mapped[str] = mapped_column(Text, default="")
     reviewer: Mapped[str | None] = mapped_column(String(255), nullable=True)
     probed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AreaSweep(Base):
+    """One user-drawn circle swept across HERE, Google and Grab, then compared.
+
+    This is the entry point for the three-map comparison: the user picks a centre and
+    a radius on the map, and this row owns every place discovered under it plus the
+    resolved clusters. Scoping by area_sweep_id is what keeps one comparison from
+    contaminating another when several are run in the same project.
+    """
+
+    __tablename__ = "area_sweeps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    label: Mapped[str] = mapped_column(String(255), default="")
+    center_lat: Mapped[float] = mapped_column(Float)
+    center_lng: Mapped[float] = mapped_column(Float)
+    radius_m: Mapped[float] = mapped_column(Float, default=3000.0)
+    tile_radius_m: Mapped[float] = mapped_column(Float, default=400.0)
+    #: Unified categories requested. Empty list means every category.
+    categories: Mapped[list[str]] = mapped_column(JSON, default=list)
+    #: Providers actually swept, as Provider values.
+    providers: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus), default=RunStatus.PENDING, index=True)
+    stage: Mapped[str] = mapped_column(String(40), default="QUEUED")
+    run_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+
+    #: Raw places kept per provider, keyed by Provider value.
+    provider_counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Cluster totals keyed by PresenceBucket value.
+    bucket_counts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: {unified_category: {provider: count, ...}} for the category breakdown table.
+    category_matrix: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    clusters_total: Mapped[int] = mapped_column(Integer, default=0)
+
+    api_calls: Mapped[int] = mapped_column(Integer, default=0)
+    #: Calls and cost per provider, so one expensive leg is attributable.
+    cost_breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    est_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    #: Providers whose sweep stopped early on a budget cap, so partial coverage is
+    #: never silently presented as complete.
+    partial_providers: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class AreaCluster(Base):
+    """One real-world place, resolved across up to three providers.
+
+    A cluster is the unit the customer actually cares about: "this hospital exists,
+    and here is which of the three maps knows about it". The provider place columns
+    are nullable precisely because absence is the finding.
+    """
+
+    __tablename__ = "area_clusters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sweep_id: Mapped[int] = mapped_column(ForeignKey("area_sweeps.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    bucket: Mapped[PresenceBucket] = mapped_column(Enum(PresenceBucket), index=True)
+    unified_category: Mapped[str] = mapped_column(String(40), index=True, default="OTHER")
+
+    #: Representative identity, taken from the richest provider record in the cluster.
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    here_place_id: Mapped[int | None] = mapped_column(ForeignKey("provider_places.id"), nullable=True)
+    google_place_id: Mapped[int | None] = mapped_column(ForeignKey("provider_places.id"), nullable=True)
+    grab_place_id: Mapped[int | None] = mapped_column(ForeignKey("provider_places.id"), nullable=True)
+
+    #: Pairwise scores that justified the merge, e.g. {"HERE|GOOGLE": {"score": 91.2}}.
+    #: A cluster of one carries an empty dict, which is itself the evidence that
+    #: nothing scored high enough to join it.
+    match_evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    max_pair_distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    here_place: Mapped["ProviderPlace | None"] = relationship(foreign_keys=[here_place_id])
+    google_place: Mapped["ProviderPlace | None"] = relationship(foreign_keys=[google_place_id])
+    grab_place: Mapped["ProviderPlace | None"] = relationship(foreign_keys=[grab_place_id])
 
 
 class AuditLog(Base):

@@ -39,13 +39,13 @@ def _thresholds(project: Project) -> tuple[float, float, float]:
     )
 
 
-def salon_places(db: Session, project_id: int, provider: Provider) -> list[ProviderPlace]:
+def in_scope_places(db: Session, project_id: int, provider: Provider) -> list[ProviderPlace]:
     return list(
         db.scalars(
             select(ProviderPlace).where(
                 ProviderPlace.project_id == project_id,
                 ProviderPlace.provider == provider,
-                ProviderPlace.is_salon.is_(True),
+                ProviderPlace.in_scope.is_(True),
             )
         ).all()
     )
@@ -54,8 +54,8 @@ def salon_places(db: Session, project_id: int, provider: Provider) -> list[Provi
 def run_bulk_match(db: Session, project: Project) -> dict:
     """Score every plausible Grab<->Google pair and persist the decisions."""
     auto, possible, max_distance = _thresholds(project)
-    grab_places = salon_places(db, project.id, Provider.GRAB)
-    google_places = salon_places(db, project.id, Provider.GOOGLE)
+    grab_places = in_scope_places(db, project.id, Provider.GRAB)
+    google_places = in_scope_places(db, project.id, Provider.GOOGLE)
 
     scored = []
     for left, right in candidate_pairs(grab_places, google_places):
@@ -105,7 +105,7 @@ def _matched_place_ids(db: Session, project_id: int) -> tuple[set[int], set[int]
 
 
 def unprobed_places(db: Session, project_id: int, provider: Provider) -> list[ProviderPlace]:
-    """Salon places that have no confirmed match and no probe evidence yet."""
+    """In-scope places that have no confirmed match and no probe evidence yet."""
     grab_matched, google_matched = _matched_place_ids(db, project_id)
     matched = grab_matched if provider == Provider.GRAB else google_matched
     probed = {
@@ -114,7 +114,7 @@ def unprobed_places(db: Session, project_id: int, provider: Provider) -> list[Pr
             select(UniquenessProbe.provider_place_id).where(UniquenessProbe.project_id == project_id)
         ).all()
     }
-    return [p for p in salon_places(db, project_id, provider) if p.id not in matched and p.id not in probed]
+    return [p for p in in_scope_places(db, project_id, provider) if p.id not in matched and p.id not in probed]
 
 
 def probe_place(
@@ -207,7 +207,7 @@ def probe_place(
 
 
 def apply_verdicts(db: Session, project_id: int) -> None:
-    """Recompute the verdict on every salon place from matches and probe evidence.
+    """Recompute the verdict on every in-scope place from matches and probe evidence.
 
     Precedence, strongest first:
       1. a confirmed match           -> MATCHED
@@ -234,7 +234,7 @@ def apply_verdicts(db: Session, project_id: int) -> None:
         (Provider.GRAB, grab_matched, grab_possible),
         (Provider.GOOGLE, google_matched, google_possible),
     ):
-        for place in salon_places(db, project_id, provider):
+        for place in in_scope_places(db, project_id, provider):
             if place.id in matched:
                 place.verdict = UniquenessVerdict.MATCHED
             elif place.id in probes:

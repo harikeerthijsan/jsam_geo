@@ -12,7 +12,7 @@
 
 ## Next customer-approved sprint
 
-1. Confirm approved salon categories.
+1. Confirm approved POI categories.
 2. Enrich phone, WhatsApp, website, booking or official social contact.
 3. Confirm recent business activity.
 4. Complete all 16 Google-exclusion checks.

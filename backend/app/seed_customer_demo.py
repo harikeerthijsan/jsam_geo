@@ -37,7 +37,7 @@ from .services.normalization import normalize_text
 
 settings = get_settings()
 DATA_FILE = Path(__file__).parent / "data" / "denpasar_customer_demo.json"
-PROJECT_NAME = "L'Oréal / Web Geo Services — Denpasar CORE Capability Demo"
+PROJECT_NAME = "Denpasar CORE Capability Demonstration"
 
 
 def get_or_create_user(db, email: str, full_name: str, role: UserRole, password: str | None = None) -> User:
@@ -67,7 +67,7 @@ def partial_google_checklist(record: dict) -> list[dict]:
     if method == "PROBE":
         completed = {"EXACT_NAME", "FULL_ADDRESS", "COORDINATE_SEARCH"}
     elif method == "AREA_COVERAGE":
-        completed = {"COORDINATE_SEARCH", "NEARBY_SALON_SEARCH"}
+        completed = {"COORDINATE_SEARCH", "NEARBY_CATEGORY_SEARCH"}
 
     name = record.get("business_name") or ""
     address = record.get("address") or ""
@@ -84,7 +84,7 @@ def partial_google_checklist(record: dict) -> list[dict]:
         "WHATSAPP_NUMBER": "Not available in source extract",
         "WEBSITE_DOMAIN": "Not available in source extract",
         "COORDINATE_SEARCH": f"{lat},{lon}",
-        "NEARBY_SALON_SEARCH": f"hair salon near {lat},{lon}",
+        "NEARBY_CATEGORY_SEARCH": f"nearby places at {lat},{lon}",
         "BRANCH_CHECK": f"branch review: {name}",
         "RENAMED_BUSINESS_CHECK": f"renamed business review: {name}",
         "MOVED_LOCATION_CHECK": f"moved location review: {name}",
@@ -98,7 +98,7 @@ def partial_google_checklist(record: dict) -> list[dict]:
             "completed": check in completed,
             "result": "NOT_FOUND" if check in completed else "NOT_RUN",
             "candidate_place_ids": [],
-            "search_radius_m": 300 if check == "NEARBY_SALON_SEARCH" else None,
+            "search_radius_m": 300 if check == "NEARBY_CATEGORY_SEARCH" else None,
             "evidence_reference": record.get("provider_place_id") if check in completed else None,
             "notes": (
                 f"Imported from workbook {method} evidence; this is not the complete 16-step Google exclusion workflow."
@@ -173,10 +173,10 @@ def run_seed(reset: bool = False):
         if not project:
             project = Project(
                 name=PROJECT_NAME,
-                customer="L'Oréal through Web Geo Services — Customer Capability Demonstration",
+                customer="Customer Capability Demonstration",
                 country="Indonesia",
                 cities=["Denpasar"],
-                categories=["Hair Salon", "Beauty Salon", "Barbershop", "Beauty Services Candidate"],
+                categories=["All POI categories"],
                 target_volume=100,
                 confidence_threshold=70,
                 gold_threshold=85,
@@ -220,7 +220,7 @@ def run_seed(reset: bool = False):
                 connector_id=grab_connector.id,
                 project_id=project.id,
                 status=ConnectorRunStatus.COMPLETED,
-                query="Denpasar salon taxonomy sweep — CORE 1.2 km",
+                query="Denpasar POI taxonomy sweep — CORE 1.2 km",
                 geography={"city": "Denpasar", "radius_m": 1200},
                 records_discovered=study["headline"]["grab_inventory"],
                 records_imported=study["detail_inventory"]["unique_grab_records_loaded"],
@@ -230,7 +230,7 @@ def run_seed(reset: bool = False):
                 connector_id=google_connector.id,
                 project_id=project.id,
                 status=ConnectorRunStatus.COMPLETED,
-                query="Google Places salon nearby sweep and reciprocal probes",
+                query="Google Places nearby sweep and reciprocal probes",
                 geography={"city": "Denpasar", "radius_m": 1200},
                 records_discovered=study["headline"]["google_inventory"],
                 records_imported=study["detail_inventory"]["unique_google_evidence_records_loaded"],
@@ -259,7 +259,7 @@ def run_seed(reset: bool = False):
 
             role = record.get("role")
             tier = record.get("customer_tier")
-            category = (record.get("categories") or "Salon / Beauty Candidate").split(",")[0].strip()[:150]
+            category = (record.get("categories") or "Unclassified").split(",")[0].strip()[:150]
             evidence_ref = f"DENPASAR-{provider}-{hashlib.sha1(record['provider_place_id'].encode()).hexdigest()[:12].upper()}"
             components = {
                 "customer_classification": record.get("customer_classification"),
@@ -280,7 +280,7 @@ def run_seed(reset: bool = False):
                 business_name=(record.get("business_name") or "Unnamed candidate")[:255],
                 normalized_name=normalize_text(record.get("business_name") or "Unnamed candidate"),
                 alternate_names=[],
-                category=category or "Salon / Beauty Candidate",
+                category=category or "Unclassified",
                 subcategory="Customer comparison evidence",
                 business_verified=role == "MATCHED",
                 full_address=record.get("address"),

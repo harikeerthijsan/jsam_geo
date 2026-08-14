@@ -1,5 +1,5 @@
 from ..models import CandidateStatus, ComparisonBucket, GoogleStatus, PoiCandidate, Project, QaStatus, QualityTier
-from .normalization import is_salon_category
+from .normalization import has_usable_category
 
 CENTROID_PRECISIONS = {"CITY_CENTROID", "NEIGHBOURHOOD_CENTROID", "DISTRICT_CENTROID", "UNKNOWN"}
 
@@ -13,8 +13,8 @@ def evaluate_candidate(candidate: PoiCandidate, project: Project) -> tuple[bool,
         failures.append("Google exclusion workflow is incomplete")
     if not candidate.business_name or candidate.business_name.lower().startswith("unnamed"):
         failures.append("Specific business name is missing")
-    if not candidate.business_verified or not is_salon_category(candidate.category, candidate.business_name):
-        failures.append("Salon-relevant physical business identity is unconfirmed")
+    if not candidate.business_verified or not has_usable_category(candidate.category):
+        failures.append("Physical business identity and category are unconfirmed")
     if not candidate.full_address:
         failures.append("Operationally usable address is missing")
     if not candidate.city:

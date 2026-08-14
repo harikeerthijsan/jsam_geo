@@ -40,7 +40,7 @@ class ProjectCreate(BaseModel):
     customer: str
     country: str = "Indonesia"
     cities: list[str] = []
-    categories: list[str] = ["Hair Salon"]
+    categories: list[str] = ["All POI categories"]
     target_volume: int = Field(default=100, ge=1)
     confidence_threshold: int = Field(default=70, ge=0, le=100)
     gold_threshold: int = Field(default=85, ge=0, le=100)
@@ -275,10 +275,10 @@ class QaReviewOut(BaseModel):
 
 
 class CallJobCreate(BaseModel):
-    provider: str = "MOCK"
-    provider_mode: str = "MOCK"
+    provider: str = "LIVE"
+    provider_mode: str = "LIVE"
     language: str = "id-ID"
-    script_version: str = "ID-SALON-V1"
+    script_version: str = "ID-POI-V1"
 
 
 class CallJobComplete(BaseModel):

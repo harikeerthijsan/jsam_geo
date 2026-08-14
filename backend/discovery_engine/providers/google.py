@@ -32,8 +32,21 @@ SEARCH_NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 SEARCH_TEXT_URL = "https://places.googleapis.com/v1/places:searchText"
 PLACE_DETAILS_URL = "https://places.googleapis.com/v1/places/{place_id}"
 
-# Place Types (New) that constitute the salon vertical.
-SALON_TYPES = ["hair_salon", "beauty_salon", "nail_salon", "barber_shop", "spa"]
+def default_included_types() -> list[str]:
+    """Every Place Type the unified taxonomy knows, capped at the API's 50 limit.
+
+    A caller that wants full category coverage should iterate the taxonomy's sweep
+    plan instead, one request per category group; this flat default exists so a
+    sweep with no explicit types is broad rather than silently narrow.
+    """
+    from ..services.taxonomy import GOOGLE_TYPE_GROUPS
+
+    seen: list[str] = []
+    for types in GOOGLE_TYPE_GROUPS.values():
+        for value in types:
+            if value not in seen:
+                seen.append(value)
+    return seen[:50]
 
 NEARBY_MAX_RESULTS = 20  # hard API ceiling
 
@@ -119,7 +132,13 @@ class GooglePlacesAdapter:
 
     # --- operations --------------------------------------------------------
 
-    def sweep(self, tile: Tile) -> SweepResult:
+    def sweep(self, tile: Tile, included_types: list[str] | None = None) -> SweepResult:
+        """One searchNearby call.
+
+        Callers normally pass one unified-category type group per call, which is how
+        both the city job and the area sweep achieve full coverage. Omitting them
+        falls back to a broad cross-category default.
+        """
         body = {
             "locationRestriction": {
                 "circle": {
@@ -127,7 +146,8 @@ class GooglePlacesAdapter:
                     "radius": float(tile.radius_m),
                 }
             },
-            "includedTypes": SALON_TYPES,
+            # searchNearby accepts at most 50 includedTypes per request.
+            "includedTypes": (included_types or default_included_types())[:50],
             "maxResultCount": NEARBY_MAX_RESULTS,
             # DISTANCE (not POPULARITY) so that a full page of results is a reliable
             # saturation signal rather than a silent truncation of the long tail.

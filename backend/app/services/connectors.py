@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from ..models import ConnectorMode, SourceConnector
+from ..models import SourceConnector
 
 settings = get_settings()
 
@@ -116,20 +116,6 @@ def run_connector(
 ) -> list[dict[str, Any]]:
     if not connector.enabled:
         raise ConnectorError("Connector is disabled")
-    if connector.mode == ConnectorMode.MOCK:
-        return [{
-            "business_name": f"MOCK {query} Example",
-            "category": "Hair Salon",
-            "full_address": f"Demonstration address, {city or 'Indonesia'}",
-            "city": city or "Jakarta",
-            "province": "Indonesia",
-            "latitude": latitude or -6.2088,
-            "longitude": longitude or 106.8456,
-            "phone": "+62-000-MOCK",
-            "primary_source_url": "https://example.invalid/mock-source",
-            "source_record_id": "MOCK-ONLY",
-            "_mock": True,
-        }]
     source_type = connector.source_type.upper()
     if source_type in {"GOOGLE", "GOOGLE_PLACES"}:
         return _google_places(query, max_results, latitude, longitude, radius_m)

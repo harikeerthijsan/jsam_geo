@@ -258,7 +258,7 @@ def test_sweep_persists_places_and_counts_calls(db, project, area):
     assert run.api_calls == adapter.sweep_calls > 0
     stored = db.query(ProviderPlace).filter_by(project_id=project.id, provider=Provider.GOOGLE).all()
     assert len(stored) == 5
-    assert all(p.is_salon for p in stored)
+    assert all(p.in_scope for p in stored)
 
 
 def test_saturated_tile_is_subdivided(db, project, area):
@@ -635,73 +635,64 @@ def test_job_reports_unresolved_rather_than_unique_when_probing_is_capped(db, pr
     assert job.unresolved_count == 2         # the rest stay unknown, not unique
 
 
-def test_salon_filter_rejects_schools_and_pet_groomers():
-    """Regressions from a live Denpasar run. Category strings are verbatim from Grab."""
-    from discovery_engine.providers.grab import is_salon_grab_category
+def test_grab_categories_classify_onto_the_unified_taxonomy():
+    """Category strings verbatim from live Denpasar runs.
 
-    # Substring matching put kindergartens in the salon set: "spa" is inside "space".
-    assert is_salon_grab_category(
-        ["academic space", "education::academic spaces", "education::regular school"]) is False
-    assert is_salon_grab_category(
-        ["colleges & universities", "education::college and university"]) is False
-    # Pet grooming matches "grooming" but is a different business.
-    assert is_salon_grab_category(
-        ["pet grooming", "healthcare::pets::groomer", "healthcare::pets::veterinarian"]) is False
-    # A medical practice, even with a beauty tag attached.
-    assert is_salon_grab_category(
-        ["beauty services::skin care", "healthcare::physicians", "healthcare::clinic"]) is False
+    Grab's hierarchy is the authoritative signal: the root before '::' decides the
+    unified category, so a school stays a school however its name reads.
+    """
+    from discovery_engine.services.taxonomy import UnifiedCategory, classify_grab
 
-
-def test_salon_filter_keeps_salons_that_also_offer_massage():
-    """Grab files massage under healthcare::, so excluding the healthcare root drops
-    most real salons. Verbatim categories from Griya Cantik and Kanisha Spa."""
-    from discovery_engine.providers.grab import is_salon_grab_category
-
-    assert is_salon_grab_category([
-        "other salon", "beauty services::other salons", "beauty & spa",
-        "massage therapy", "healthcare::massage therapy",
-        "day spa", "beauty services::spas", "beauty services::massage",
-    ]) is True
-    assert is_salon_grab_category([
-        "beauty & spa", "beauty services::skin care",
-        "healthcare::massage therapy", "beauty services::spas",
-    ]) is True
-    # A beauty clinic keeps its place: beauty tags, no physician subtree.
-    assert is_salon_grab_category(
-        ["beauty services::skin care", "beauty services::spas", "healthcare::clinic"]) is True
-    # Flat taxonomies with no hierarchy still work via token matching.
-    assert is_salon_grab_category(["hair salon", "barber"]) is True
+    assert classify_grab(
+        ["academic space", "education::academic spaces", "education::regular school"]
+    ) is UnifiedCategory.EDUCATION
+    assert classify_grab(
+        ["colleges & universities", "education::college and university"]
+    ) is UnifiedCategory.EDUCATION
+    assert classify_grab(
+        ["pet grooming", "healthcare::pets::groomer", "healthcare::pets::veterinarian"]
+    ) is UnifiedCategory.HEALTHCARE
+    assert classify_grab(
+        ["beauty services::skin care", "healthcare::physicians", "healthcare::clinic"]
+    ) is UnifiedCategory.BEAUTY
+    assert classify_grab(
+        ["toy store", "general merchandise::baby::toys", "general merchandise"]
+    ) is UnifiedCategory.RETAIL
+    # A flat taxonomy with no '::' still resolves through the label fallback.
+    assert classify_grab(["hair salon", "barber"]) is UnifiedCategory.BEAUTY
 
 
-def test_salon_filter_keeps_a_category_positioned_at_the_beauty_root():
-    """Grab emits the bare group name when a category sits at the root with no leaf.
-    Verbatim categories from "Kanaya Salon & Butik", a salon that also sells clothes."""
-    from discovery_engine.providers.grab import is_salon_grab_category
+def test_scope_gate_uses_provider_taxonomy_not_the_name():
+    """A school whose name contains a trade word must not enter a beauty-scoped run.
 
-    assert is_salon_grab_category([
-        "beauty & spa", "perawatan kecantikan & spa", "beauty services",
-        "women's clothing", "fashion",
-        "general merchandise::fashion::womens clothing", "general merchandise::fashion",
-    ]) is True
-
-    # A pure retailer with no beauty tag at all is still excluded.
-    assert is_salon_grab_category([
-        "toy store", "general merchandise::baby::toys", "general merchandise",
-    ]) is False
-
-
-def test_excluded_category_vetoes_the_name_fallback():
-    """A school whose name happens to match must still be rejected."""
-    from discovery_engine.services.sweep import _is_salon
+    This is the regression that put Quran schools into a live Denpasar export back
+    when the gate trusted a loose name match.
+    """
+    from discovery_engine.services.sweep import _in_scope
 
     school = dto(Provider.GRAB, "x1", "Taman Pendidikan Al Quran Salon Indah",
                  -8.65, 115.21,
                  categories=["academic space", "education::academic spaces"])
-    assert _is_salon(school) is False
+    beauty = dto(Provider.GRAB, "x2", "Salon Ayu", -8.65, 115.21,
+                 categories=["other salon", "beauty services::other salons"])
 
-    salon = dto(Provider.GRAB, "x2", "Salon Ayu", -8.65, 115.21,
-                categories=["other salon", "beauty services::other salons"])
-    assert _is_salon(salon) is True
+    assert _in_scope(school, {"BEAUTY"}) is False
+    assert _in_scope(beauty, {"BEAUTY"}) is True
+    # The school is in scope for the run that actually asked for schools.
+    assert _in_scope(school, {"EDUCATION"}) is True
+
+
+def test_no_category_filter_keeps_everything_in_scope():
+    """A general POI sweep has no vertical, so nothing is filtered out."""
+    from discovery_engine.services.sweep import _in_scope
+
+    for categories in (None, set()):
+        assert _in_scope(
+            dto(Provider.GRAB, "y1", "Warung Bu Made", -8.65, 115.21,
+                categories=["eat and drink::restaurant"]), categories) is True
+        assert _in_scope(
+            dto(Provider.GRAB, "y2", "SD Negeri 1", -8.65, 115.21,
+                categories=["education::regular school"]), categories) is True
 
 
 def test_google_adapter_extracts_city_from_address_components():
@@ -1025,16 +1016,16 @@ def test_cost_scales_per_thousand_calls():
 
 def test_grab_estimate_multiplies_by_the_query_term_matrix():
     """Grab has no nearby search, so each tile costs one call per search term."""
-    from discovery_engine.providers.grab import SALON_QUERY_TERMS
+    from discovery_engine.providers.grab import default_query_terms
     from discovery_engine.services.pricing import estimate_sweep
 
     settings = priced_settings(rate_grab_search_text_per_1k=2.0)
     grab = estimate_sweep(Provider.GRAB, tile_count=100, settings=settings)
     google = estimate_sweep(Provider.GOOGLE, tile_count=100, settings=settings)
 
-    assert grab["calls_per_tile"] == len(SALON_QUERY_TERMS)
+    assert grab["calls_per_tile"] == len(default_query_terms())
     assert google["calls_per_tile"] == 1
-    assert grab["calls_minimum"] == 100 * len(SALON_QUERY_TERMS)
+    assert grab["calls_minimum"] == 100 * len(default_query_terms())
     assert grab["cost_minimum_usd"] < grab["cost_expected_usd"] <= grab["cost_at_cap_usd"]
 
 

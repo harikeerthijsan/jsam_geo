@@ -44,8 +44,6 @@ def create_call_job(
     candidate = db.get(PoiCandidate, candidate_id)
     if not candidate:
         raise HTTPException(404, "Candidate not found")
-    if payload.provider_mode.upper() == "LIVE" and payload.provider.upper() == "MOCK":
-        raise HTTPException(422, "A mock provider cannot be marked as live")
     job = CallJob(
         poi_candidate_id=candidate.id,
         provider=payload.provider,
@@ -96,7 +94,7 @@ def complete_call_job(
         title=f"Call validation: {payload.outcome.value}",
         source_url=payload.transcript_reference,
         payload={"provider": job.provider, "mode": job.provider_mode, "answers": payload.structured_answers, "confidence": payload.confidence, "consent_status": payload.consent_status},
-        notes="Mock mode" if job.provider_mode == "MOCK" else "Live provider result",
+        notes="Live provider result",
         created_by=user.id,
     ))
     write_audit(db, user, "CALL_JOB_COMPLETED", "call_job", job.id, {"outcome": payload.outcome.value, "mode": job.provider_mode})

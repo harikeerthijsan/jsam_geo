@@ -139,7 +139,7 @@ def test_customer_release_requires_full_validation_and_independent_qa(client, he
         "decision": "PASSED",
         "checklist": {
             "identity_verified": True,
-            "salon_category_verified": True,
+            "category_verified": True,
             "address_verified": True,
             "coordinates_verified": True,
             "contact_verified": True,

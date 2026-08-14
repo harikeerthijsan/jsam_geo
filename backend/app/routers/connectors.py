@@ -111,7 +111,6 @@ def execute_connector(
             db.add(raw)
             db.flush()
             is_google = connector.source_type.upper() in {"GOOGLE", "GOOGLE_PLACES"}
-            is_mock = bool(record.get("_mock")) or connector.mode == ConnectorMode.MOCK
             candidate = PoiCandidate(
                 project_id=project.id,
                 raw_source_record_id=raw.id,
@@ -124,12 +123,12 @@ def execute_connector(
                 reviewer_identity=f"connector:{connector.id}",
                 created_by=user.id,
                 updated_by=user.id,
-                confidence_score=70 if not is_mock else 60,
+                confidence_score=70,
                 google_status=GoogleStatus.GOOGLE_PRESENT_CONFIRMED if is_google else GoogleStatus.GOOGLE_CHECK_PENDING,
                 google_review_completed=is_google,
                 google_reviewer=f"connector:{connector.id}" if is_google else None,
                 status=CandidateStatus.GOOGLE_PRESENT_CONFIRMED if is_google else CandidateStatus.GOOGLE_CHECK_PENDING,
-                is_demo=is_mock,
+                is_demo=False,
                 city=normalized.pop("city", None) or payload.city,
                 province=normalized.pop("province", None) or ("Indonesia" if payload.city else None),
                 **normalized,
@@ -145,7 +144,7 @@ def execute_connector(
         connector.last_error = None
         write_audit(db, user, "SOURCE_CONNECTOR_RUN", "connector_run", run.id, {"connector": connector.name, "discovered": len(records), "imported": len(imported_ids), "mode": connector.mode.value})
         db.commit()
-        return {"run_id": run.id, "status": run.status.value, "records_discovered": len(records), "records_imported": len(imported_ids), "candidate_ids": imported_ids, "mock": connector.mode == ConnectorMode.MOCK}
+        return {"run_id": run.id, "status": run.status.value, "records_discovered": len(records), "records_imported": len(imported_ids), "candidate_ids": imported_ids}
     except ConnectorError as exc:
         run.status = ConnectorRunStatus.FAILED
         run.error = str(exc)
