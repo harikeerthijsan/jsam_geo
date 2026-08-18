@@ -1,23 +1,10 @@
-from fastapi import FastAPI
+"""Application entry point.
 
-from app.main import app as customer_app
-from discovery_engine.main import app as discovery_engine_app
+The discovery engine is served at the root. There is no second application: the
+customer demonstration workspace that used to live here was removed, along with
+its seeded five-city dataset, so nothing in this deployment presents pre-canned
+records as findings.
+"""
+from discovery_engine.main import app
 
-app = FastAPI(
-    title="JSAN GeoDiscover Executive Customer Demo",
-    version="5.0.0",
-    description="Executive customer demonstration with an internal discovery engine retained for future scale",
-)
-
-@app.get("/integrated-health")
-def integrated_health():
-    return {
-        "status": "healthy",
-        "version": "5.0.0",
-        "customer_workspace": "/",
-        "live_discovery_engine": "/engine/",
-    }
-
-# Mount the more specific path first, then the customer workspace at root.
-app.mount("/engine", discovery_engine_app)
-app.mount("/", customer_app)
+__all__ = ["app"]

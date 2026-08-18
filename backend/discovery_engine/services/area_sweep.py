@@ -40,6 +40,7 @@ from ..services.pricing import cost_of, rate_for, summarise, sweep_operation
 from ..services.sweep import MIN_TILE_RADIUS_M, upsert_place
 from ..services.taxonomy import (
     CATEGORY_LABELS,
+    CORE_CATEGORIES,
     ORDERED_CATEGORIES,
     UnifiedCategory,
     google_sweep_plan,
@@ -480,9 +481,18 @@ def resolve_area_sweep(db: Session, sweep: AreaSweep, providers: list[Provider] 
 
 
 def category_options() -> list[dict]:
-    """Category list for the interface, excluding the OTHER catch-all."""
+    """Category list for the interface, excluding the OTHER catch-all.
+
+    `core` marks the seven categories this deployment normally runs, so the
+    interface can offer them as a one-click preset without hardcoding the list.
+    """
+    core = set(CORE_CATEGORIES)
     return [
-        {"value": category.value, "label": CATEGORY_LABELS[category]}
+        {
+            "value": category.value,
+            "label": CATEGORY_LABELS[category],
+            "core": category in core,
+        }
         for category in ORDERED_CATEGORIES
         if category is not UnifiedCategory.OTHER
     ]

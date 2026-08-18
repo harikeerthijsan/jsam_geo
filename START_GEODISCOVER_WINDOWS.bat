@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0backend"
 
 echo ============================================================
-echo JSAN GeoDiscover - Executive Customer Demo v5.0
+echo JSAN GeoDiscover - Discovery Engine
 echo Open in browser: http://localhost:8000
 echo ============================================================
 
@@ -35,16 +35,8 @@ echo Installing or checking required components...
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto :error
 
-echo Applying database migrations...
-.venv\Scripts\python.exe -m alembic upgrade head
-if errorlevel 1 goto :error
-
-echo Preparing the Denpasar executive demonstration...
-.venv\Scripts\python.exe bootstrap.py
-if errorlevel 1 goto :error
-
 echo.
-echo GeoDiscover is starting. Keep this window open during the customer demo.
+echo GeoDiscover is starting. Keep this window open while you use it.
 start "" http://localhost:8000
 .venv\Scripts\python.exe -m uvicorn gateway:app --host 127.0.0.1 --port 8000
 exit /b 0

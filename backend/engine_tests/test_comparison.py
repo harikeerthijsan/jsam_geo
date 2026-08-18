@@ -636,50 +636,53 @@ def test_job_reports_unresolved_rather_than_unique_when_probing_is_capped(db, pr
 
 
 def test_grab_categories_classify_onto_the_unified_taxonomy():
-    """Category strings verbatim from live Denpasar runs.
+    """Category strings verbatim from live Denpasar and Jakarta runs.
 
-    Grab's hierarchy is the authoritative signal: the root before '::' decides the
-    unified category, so a school stays a school however its name reads.
+    Grab's hierarchy is the authoritative signal: the path before '::' decides the
+    unified category, so a place lands in a bucket because of what the provider
+    says it is, not because of what its name reads like.
     """
     from discovery_engine.services.taxonomy import UnifiedCategory, classify_grab
 
+    assert classify_grab(["eat and drink::restaurant"]) is UnifiedCategory.RESTAURANT
+    assert classify_grab(["eat and drink::coffee shop"]) is UnifiedCategory.COFFEE_SHOP
+    assert classify_grab(["eat and drink::bakery"]) is UnifiedCategory.BAKERY
+    assert classify_grab(["healthcare::hospital"]) is UnifiedCategory.HOSPITAL
+    assert classify_grab(["accommodation::hotel"]) is UnifiedCategory.HOTEL
+
+    # The taxonomy covers the wider POI landscape too, so these classify to their
+    # real categories rather than to OTHER. Restricting a run to the core seven is
+    # done by the scope gate, not by refusing to classify.
     assert classify_grab(
-        ["academic space", "education::academic spaces", "education::regular school"]
-    ) is UnifiedCategory.EDUCATION
+        ["academic space", "education::academic spaces"]) is UnifiedCategory.EDUCATION
     assert classify_grab(
-        ["colleges & universities", "education::college and university"]
-    ) is UnifiedCategory.EDUCATION
+        ["beauty services::other salons"]) is UnifiedCategory.BEAUTY
     assert classify_grab(
-        ["pet grooming", "healthcare::pets::groomer", "healthcare::pets::veterinarian"]
-    ) is UnifiedCategory.HEALTHCARE
+        ["toy store", "general merchandise::baby::toys"]) is UnifiedCategory.RETAIL
+
+    # Pet care is vetoed before the healthcare root claims it: a groomer is not a
+    # medical facility, and it must never land in Hospitals & Clinics.
     assert classify_grab(
-        ["beauty services::skin care", "healthcare::physicians", "healthcare::clinic"]
-    ) is UnifiedCategory.BEAUTY
-    assert classify_grab(
-        ["toy store", "general merchandise::baby::toys", "general merchandise"]
-    ) is UnifiedCategory.RETAIL
-    # A flat taxonomy with no '::' still resolves through the label fallback.
-    assert classify_grab(["hair salon", "barber"]) is UnifiedCategory.BEAUTY
+        ["pet grooming", "healthcare::pets::groomer"]) is UnifiedCategory.OTHER
 
 
 def test_scope_gate_uses_provider_taxonomy_not_the_name():
-    """A school whose name contains a trade word must not enter a beauty-scoped run.
+    """A place whose name suggests one category must not override its real one.
 
     This is the regression that put Quran schools into a live Denpasar export back
     when the gate trusted a loose name match.
     """
     from discovery_engine.services.sweep import _in_scope
 
-    school = dto(Provider.GRAB, "x1", "Taman Pendidikan Al Quran Salon Indah",
-                 -8.65, 115.21,
+    school = dto(Provider.GRAB, "x1", "Sekolah Kopi Nusantara", -8.65, 115.21,
                  categories=["academic space", "education::academic spaces"])
-    beauty = dto(Provider.GRAB, "x2", "Salon Ayu", -8.65, 115.21,
-                 categories=["other salon", "beauty services::other salons"])
+    cafe = dto(Provider.GRAB, "x2", "Kedai Kopi Ayu", -8.65, 115.21,
+               categories=["eat and drink::coffee shop"])
 
-    assert _in_scope(school, {"BEAUTY"}) is False
-    assert _in_scope(beauty, {"BEAUTY"}) is True
-    # The school is in scope for the run that actually asked for schools.
-    assert _in_scope(school, {"EDUCATION"}) is True
+    assert _in_scope(school, {"COFFEE_SHOP"}) is False
+    assert _in_scope(cafe, {"COFFEE_SHOP"}) is True
+    # The school is out of scope for every category this deployment tracks.
+    assert _in_scope(school, {"RESTAURANT", "HOTEL", "HOSPITAL"}) is False
 
 
 def test_no_category_filter_keeps_everything_in_scope():
@@ -691,8 +694,8 @@ def test_no_category_filter_keeps_everything_in_scope():
             dto(Provider.GRAB, "y1", "Warung Bu Made", -8.65, 115.21,
                 categories=["eat and drink::restaurant"]), categories) is True
         assert _in_scope(
-            dto(Provider.GRAB, "y2", "SD Negeri 1", -8.65, 115.21,
-                categories=["education::regular school"]), categories) is True
+            dto(Provider.GRAB, "y2", "Hotel Melati", -8.65, 115.21,
+                categories=["accommodation::hotel"]), categories) is True
 
 
 def test_google_adapter_extracts_city_from_address_components():

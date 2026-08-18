@@ -372,6 +372,13 @@
     refreshChoices();
   };
 
+  // The seven categories this deployment normally reports on.
+  window.areaCoreCategories = () => {
+    AREA.categories = AREA.opts.categories.filter((c) => c.core).map((c) => c.value);
+    AREA.estimate = null;
+    refreshChoices();
+  };
+
   window.areaNoCategories = () => {
     // One placeholder keeps the list non-empty, so it cannot be mistaken for "all".
     AREA.categories = [AREA.opts.categories[0].value];
@@ -532,7 +539,8 @@
         <div class="panel-title">
           <h3>2 · Choose what to compare</h3>
           <div style="display:flex;gap:8px">
-            <button type="button" class="button outline" onclick="window.areaAllCategories()">Select all categories</button>
+            <button type="button" class="button outline" onclick="window.areaAllCategories()">All categories</button>
+            <button type="button" class="button outline" onclick="window.areaCoreCategories()">Core 7</button>
             <button type="button" class="button outline" onclick="window.areaNoCategories()">Clear</button>
           </div>
         </div>
@@ -765,7 +773,7 @@
   window.areaExportXlsx = (id) => {
     const sweepId = id || (AREA.sweep && AREA.sweep.id);
     if (!sweepId) return;
-    return download(`/engine/api/v1/area/sweeps/${sweepId}/export.xlsx`,
+    return download(`/api/v1/area/sweeps/${sweepId}/export.xlsx`,
                     `GeoDiscover_area_${sweepId}.xlsx`);
   };
 
@@ -776,7 +784,7 @@
     if (AREA.filter.provider) q.set('provider', AREA.filter.provider);
     // Authenticated route, so fetch with the token and save the blob rather than
     // navigating, which would send no Authorization header.
-    download(`/engine/api/v1/area/sweeps/${AREA.sweep.id}/export.csv?${q}`,
+    download(`/api/v1/area/sweeps/${AREA.sweep.id}/export.csv?${q}`,
              `area_comparison_${AREA.sweep.id}.csv`);
   };
 

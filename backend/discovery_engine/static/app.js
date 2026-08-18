@@ -1,4 +1,4 @@
-const API='/engine/api/v1';
+const API='/api/v1';
 const state={token:localStorage.getItem('gd_token'),user:null,projects:[],project:null,candidates:[],kpis:null};
 const qs=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 async function api(path,opt={}){const h={...(opt.headers||{})};if(state.token)h.Authorization=`Bearer ${state.token}`;if(opt.body&&!(opt.body instanceof FormData))h['Content-Type']='application/json';const r=await fetch(API+path,{...opt,headers:h});if(!r.ok){let d='Request failed';try{d=(await r.json()).detail||d}catch{}throw Error(typeof d==='string'?d:JSON.stringify(d))}return r.headers.get('content-type')?.includes('json')?r.json():r}
@@ -271,9 +271,10 @@ async function mapView(){
   }).join('')}<div class="simple-map-note">Controlled-run provider coordinates · linear projection of the data bounding box</div></div>`;
 }
 
-const views={dashboard,projects,workbench,coverage,map:mapView,imports,deliverables,
-             demo:legacyDashboard,demoWorkbench:legacyWorkbench,demoMap:legacyMapView,
-             // Three-map area comparison. Defined in area.js, which loads first.
+// Pages this deployment serves. The other view functions above are unreferenced
+// and left in place: they are one-liners that call each other, and pruning them
+// piecemeal breaks the file. Removing the routes is what takes the pages away.
+const views={projects,coverage,imports,
              area:(...a)=>window.areaView(...a)};
-async function route(){const view=(location.hash||'#dashboard').slice(1);document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===view));const titles={dashboard:'Executive Dashboard',projects:'Projects',workbench:'POI Workbench',coverage:'City Discovery',area:'Area Comparison',map:'Map Intelligence',imports:'Data Import',deliverables:'Deliverables',demo:'Demo Dataset (seeded)',demoWorkbench:'Demo Workbench (seeded)',demoMap:'Demo Map (seeded)'};qs('#pageTitle').textContent=titles[view]||'GeoDiscover';await (views[view]||dashboard)()}
+async function route(){const view=(location.hash||'#area').slice(1);document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===view));const titles={area:'Area Comparison',coverage:'City Discovery',projects:'Projects',imports:'Data Import'};qs('#pageTitle').textContent=titles[view]||'GeoDiscover';await (views[view]||views.area)()}
 qs('#loginForm').addEventListener('submit',login);qs('#logout').addEventListener('click',logout);window.addEventListener('hashchange',route);qs('#projectSelect').addEventListener('change',async e=>{state.project=state.projects.find(p=>p.id==e.target.value);await route()});start();

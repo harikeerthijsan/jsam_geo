@@ -1,18 +1,20 @@
+# Local development image, used by docker-compose. The Railway build uses the
+# Dockerfile at the repository root instead.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY alembic.ini .
-COPY alembic ./alembic
-COPY app ./app
+
 COPY discovery_engine ./discovery_engine
-COPY discovery_engine_seed.db ./discovery_engine_seed.db
-COPY gateway.py bootstrap.py ./
-RUN mkdir -p /app/data /app/evidence_storage_customer
+COPY gateway.py release.py ./
+
+RUN mkdir -p /app/data
 
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && python bootstrap.py && uvicorn gateway:app --host 0.0.0.0 --port 8000"]
+CMD ["uvicorn", "gateway:app", "--host", "0.0.0.0", "--port", "8000"]

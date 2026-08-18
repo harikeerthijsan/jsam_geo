@@ -10,6 +10,7 @@ for records that survive into the deliverable.
 """
 from __future__ import annotations
 
+import re
 import time
 
 import httpx
@@ -82,10 +83,13 @@ class GooglePlacesAdapter:
                 if response.status_code == 429 and _is_daily_quota(response.text):
                     # A per-day quota does not recover from backoff. Fail immediately
                     # with an actionable message instead of burning the retry budget.
+                    # Keep enough of the body to include the limit value and the
+                    # quota metric name: Google states both, and 200 characters cut
+                    # off exactly the part that says what the ceiling actually is.
                     raise QuotaExhausted(
                         "Google daily quota exhausted for this API. Raise it in the "
                         "Google Cloud console under APIs & Services > Places API (New) > "
-                        f"Quotas, or resume tomorrow. Detail: {response.text[:200]}"
+                        f"Quotas, or resume tomorrow. Detail: {response.text[:900]}"
                     )
                 if response.status_code in (429, 500, 502, 503, 504):
                     last_error = ProviderError(f"Google returned {response.status_code}: {response.text[:300]}")
@@ -155,7 +159,22 @@ class GooglePlacesAdapter:
             "languageCode": self.settings.google_language_code,
             "regionCode": self.settings.google_region_code,
         }
-        payload = self._post(SEARCH_NEARBY_URL, body, self.settings.google_sweep_field_mask)
+        try:
+            payload = self._post(SEARCH_NEARBY_URL, body, self.settings.google_sweep_field_mask)
+        except ProviderError as exc:
+            # Google rejects the WHOLE request if any single includedType is invalid,
+            # so one bad entry in a category group silently destroys that category and
+            # every category queued behind it. Drop the offending types and retry once
+            # rather than losing the sweep to a typo.
+            unsupported = re.findall(r"Unsupported types: ([^.\"]+)", str(exc))
+            if not unsupported:
+                raise
+            drop = {name.strip() for chunk in unsupported for name in chunk.split(",")}
+            remaining = [t for t in body["includedTypes"] if t not in drop]
+            if not remaining:
+                return SweepResult(places=[], api_calls=1, saturated=False)
+            body["includedTypes"] = remaining
+            payload = self._post(SEARCH_NEARBY_URL, body, self.settings.google_sweep_field_mask)
         places = payload.get("places") or []
         return SweepResult(
             places=[self._to_dto(p) for p in places],

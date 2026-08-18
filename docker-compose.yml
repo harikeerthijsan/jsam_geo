@@ -8,14 +8,12 @@ services:
   geodiscover:
     build: ./backend
     environment:
-      DATABASE_URL: sqlite:////app/data/customer_demo.db
       ENGINE_DATABASE_URL: sqlite:////app/data/discovery_engine.db
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET}
       DEMO_ADMIN_EMAIL: ${DEMO_ADMIN_EMAIL:-admin@jsanconsulting.com}
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000}
-      EVIDENCE_STORAGE_PATH: /app/evidence_storage_customer
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       AWS_REGION: ${AWS_REGION:-ap-southeast-1}
       AWS_LOCATION_API_KEY: ${AWS_LOCATION_API_KEY:-}
@@ -30,7 +28,6 @@ services:
       RATE_GRAB_SEARCH_TEXT_PER_1K: ${RATE_GRAB_SEARCH_TEXT_PER_1K:--1.0}
     volumes:
       - geodiscover_data:/app/data
-      - geodiscover_evidence:/app/evidence_storage_customer
     ports:
       - "8000:8000"
     depends_on:
@@ -39,4 +36,3 @@ services:
 volumes:
   geodiscover_data:
   geodiscover_redis:
-  geodiscover_evidence:

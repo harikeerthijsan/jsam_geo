@@ -18,6 +18,24 @@ GOOGLE_DETAIL_FIELD_MASK = (
 )
 
 
+#: Postgres schema the engine's tables live in when deployed on Postgres.
+ENGINE_SCHEMA = "engine"
+
+
+def normalise_database_url(url: str) -> str:
+    """Make a hosted Postgres URL usable by SQLAlchemy 2 with psycopg 3.
+
+    Railway and Heroku hand out "postgres://" or "postgresql://" URLs, but
+    SQLAlchemy needs an explicit driver or it reaches for psycopg2, which is not
+    installed here.
+    """
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 class Settings(BaseSettings):
     engine_database_url: str = "sqlite:///./discovery_engine.db"
     jwt_secret: str

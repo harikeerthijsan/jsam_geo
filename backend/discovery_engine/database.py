@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from app.config import ENGINE_SCHEMA, normalise_database_url
+from .config import ENGINE_SCHEMA, normalise_database_url
 
 from .config import get_settings
 
